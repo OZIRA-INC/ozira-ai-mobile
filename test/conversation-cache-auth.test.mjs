@@ -20,18 +20,19 @@ test('account switch and logout remove departing conversation files and invalida
 
   const storage = new Function('File', 'Paths', `${executable}
     return { setConversationOwner, getCachedConversation, conversationSessionLease };
-  `)(File, { document: 'document' });
+  `)(File, { document: { list: () => [...files.keys()].map(name => new File(null, name)) } });
 
   storage.setConversationOwner('accountA');
   assert.equal(files.has('ozira-store.json'), false);
   assert.equal((await storage.getCachedConversation('private')).id, 'private');
+  assert.equal(files.has('ozira-account-accountB.json'), false, 'cold start discards caches for other accounts');
   const priorLease = storage.conversationSessionLease();
 
   storage.setConversationOwner('accountB');
   assert.equal(priorLease(), false);
   assert.equal(files.has('ozira-account-accountA.json'), false);
   assert.equal(await storage.getCachedConversation('private'), null);
-  assert.equal((await storage.getCachedConversation('own')).id, 'own');
+  assert.equal(await storage.getCachedConversation('own'), null);
 
   storage.setConversationOwner(null);
   assert.equal(files.has('ozira-account-accountB.json'), false);

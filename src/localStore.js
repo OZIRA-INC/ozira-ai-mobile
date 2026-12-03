@@ -43,6 +43,18 @@ export function setConversationOwner(ownerId) {
     accountEpoch += 1;
     cache = null;
   }
+  // A process restart can follow an interrupted logout or account switch.
+  // Reconcile persisted files once the current authentication state is known.
+  try {
+    const retained = next ? accountCacheName(next) : null;
+    for (const entry of Paths.document.list()) {
+      if (entry instanceof File && /^ozira-account-[A-Za-z0-9_-]{1,128}\.json$/.test(entry.name) && entry.name !== retained) {
+        pendingCacheRemoval.add(entry.name);
+      }
+    }
+  } catch (_) {
+    // Known departed files are still removed even if enumeration fails.
+  }
   clearDepartedCaches();
 }
 // Synchronous lease invalidates callbacks immediately on logout/account switch,
