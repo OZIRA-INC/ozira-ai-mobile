@@ -35,7 +35,7 @@ test('ordered lists increment repeated ones across blanks, nested lists, and lea
 async function storeFixture() {
   const files = new Map([['ozira-store.json',JSON.stringify({conversations:{legacy:{id:'legacy',messages:[{role:'user',content:'UNOWNED SECRET'}]}},order:['legacy']})]]);
   const server = new Map(); let offline=false, pending;
-  class File { constructor(_,name){this.name=name;} get exists(){return files.has(this.name);} async text(){return files.get(this.name);} create(){files.set(this.name,'');} write(value){files.set(this.name,value);} }
+  class File { constructor(_,name){this.name=name;} get exists(){return files.has(this.name);} async text(){return files.get(this.name);} create(){files.set(this.name,'');} write(value){files.set(this.name,value);} delete(){files.delete(this.name);} }
   const api={
     async saveConversation(c){if(offline)throw Error('offline');const id=c.id||'remote';server.set(id,{...c,id});return {id};},
     async getConversation(id){if(pending)return pending();if(offline)throw Error('offline');return {conversation:server.get(id)};},
@@ -63,7 +63,9 @@ test('logout/account switch excludes unowned legacy and other account caches',as
  await s.saveConversation({id:'private',messages:[{role:'user',content:'A SECRET'}]});
  s.setConversationOwner('accountB');assert.deepEqual(await s.listConversations(),[]);assert.equal(await s.getCachedConversation('private'),null);assert.equal(await s.getCachedConversation('legacy'),null);
  s.setConversationOwner(null);await assert.rejects(s.getCachedConversation('private'),{code:'ACCOUNT_CHANGED'});
- s.setConversationOwner('accountA');assert.equal((await s.getCachedConversation('private')).messages[0].content,'A SECRET');
+ s.setConversationOwner('accountA');assert.equal(await s.getCachedConversation('private'),null);
+ assert.equal(f.files.has('ozira-account-accountA.json'),false);
+ assert.equal(f.files.has('ozira-store.json'),false);
  assert.ok(!f.files.get('ozira-account-accountB.json')?.includes('A SECRET'));
 });
 test('in-flight previous-account response cannot enter next account cache',async()=>{
