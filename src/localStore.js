@@ -16,14 +16,34 @@ import { conversationMessage, projectReference } from './conversationContract';
 let cache = null;
 let accountOwner = null;
 let accountEpoch = 0;
+const pendingCacheRemoval = new Set(['ozira-store.json']);
+
+function accountCacheName(owner) {
+  return `ozira-account-${owner}.json`;
+}
+
+function clearDepartedCaches() {
+  for (const name of pendingCacheRemoval) {
+    try {
+      const stale = new File(Paths.document, name);
+      if (stale.exists) stale.delete();
+      pendingCacheRemoval.delete(name);
+    } catch (_) {
+      // Retry on the next auth transition or cache access.
+    }
+  }
+}
 // A cache belongs to an authenticated account, never to the last phone user.
 // Unowned legacy conversation files are deliberately not auto-migrated.
 export function setConversationOwner(ownerId) {
   const next = typeof ownerId === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(ownerId) ? ownerId : null;
-  if (next === accountOwner) return;
-  accountOwner = next;
-  accountEpoch += 1;
-  cache = null;
+  if (next !== accountOwner) {
+    if (accountOwner) pendingCacheRemoval.add(accountCacheName(accountOwner));
+    accountOwner = next;
+    accountEpoch += 1;
+    cache = null;
+  }
+  clearDepartedCaches();
 }
 // Synchronous lease invalidates callbacks immediately on logout/account switch,
 // before React effects or navigation teardown have run.
@@ -32,7 +52,7 @@ export function conversationSessionLease() {
   return () => !!owner && owner === accountOwner && epoch === accountEpoch;
 }
 function file(owner = accountOwner) {
-  return new File(Paths.document, owner ? `ozira-account-${owner}.json` : 'ozira-preferences.json');
+  return new File(Paths.document, owner ? accountCacheName(owner) : 'ozira-preferences.json');
 }
 function assertCurrent(store, authenticated = false) {
   if (!store || store.__owner !== accountOwner || store.__epoch !== accountEpoch || (authenticated && !accountOwner)) {
@@ -40,12 +60,16 @@ function assertCurrent(store, authenticated = false) {
   }
 }
 async function load() {
+  clearDepartedCaches();
   if (cache) return cache;
   const owner = accountOwner, epoch = accountEpoch;
   let loaded = null;
   try {
     const f = file(owner);
-    if (f.exists) { const t = await f.text(); loaded = t ? JSON.parse(t) : null; }
+    if ((!owner || !pendingCacheRemoval.has(accountCacheName(owner))) && f.exists) {
+      const text = await f.text();
+      loaded = text ? JSON.parse(text) : null;
+    }
   } catch (_) {}
   if (owner !== accountOwner || epoch !== accountEpoch) throw Object.assign(new Error('Account changed.'), { code: 'ACCOUNT_CHANGED' });
   if (!loaded || loaded.ownerId !== owner) loaded = {};
@@ -57,9 +81,11 @@ async function load() {
 async function persist(store = cache) {
   assertCurrent(store);
   try {
+    clearDepartedCaches();
+    if (store.__owner && pendingCacheRemoval.has(accountCacheName(store.__owner))) return;
     const f = file(store.__owner);
-    if (!f.exists) { try { f.create(); } catch (_) {} }
-    await Promise.resolve(f.write(JSON.stringify(store)));
+    if (!f.exists) f.create();
+    f.write(JSON.stringify(store));
   } catch (_) {}
   assertCurrent(store);
 }

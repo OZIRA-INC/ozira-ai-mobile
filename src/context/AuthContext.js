@@ -137,12 +137,17 @@ export function AuthProvider({ children }) {
 
   // Update the shared account profile used by mobile and web.
   const updateProfile = async (patch) => {
-    if (!user?.id) return;
+    if (!user?.id || activeOwner.current !== user.id) return;
+    const profileOwner = user.id;
+    const revision = authRevision.current;
+    const isCurrent = () => activeOwner.current === profileOwner && authRevision.current === revision;
     const result = await api.saveProfile(patch, token);
     const saved = { ...(result.profile || {}) };
     if (saved.avatar) saved.avatar = absUrl(saved.avatar);
-    await replaceLocalProfile(saved, user.id);
-    setUser(current => ({ ...(current || {}), ...saved }));
+    if (!isCurrent()) return;
+    await replaceLocalProfile(saved, profileOwner);
+    if (!isCurrent()) return;
+    setUser(current => current?.id === profileOwner ? { ...current, ...saved } : current);
     return saved;
   };
 

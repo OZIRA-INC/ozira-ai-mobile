@@ -39,7 +39,7 @@ test('Production mapping remains a separate explicit profile', () => {
   });
 
   assert.equal(result.appEnvironment, 'production');
-  assert.equal(result.config.API_BASE, 'https://ozira-ai-production.up.railway.app');
+  assert.equal(result.config.API_BASE, 'https://oziraai.com');
   assert.equal(result.config.SUPABASE_URL, 'https://gmdsprtbbqnjubbpytfc.supabase.co');
   assert.equal(result.config.SUPABASE_AUTH_STORAGE_KEY, 'sb-gmdsprtbbqnjubbpytfc-auth-token');
 });

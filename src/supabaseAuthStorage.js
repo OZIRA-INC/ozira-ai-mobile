@@ -38,24 +38,25 @@ function createSecureAuthStorage(legacySessionKey) {
   const writeQueueByKey = new Map();
 
   function manifestKey(key) {
-    return `${key}::ozira-secure-manifest`;
+    return `${key}.ozira-secure-manifest`;
   }
 
   function logoutTombstoneKey(key) {
-    return `${key}::ozira-secure-logout`;
+    return `${key}.ozira-secure-logout`;
   }
 
   function partKey(key, generation, index) {
-    return `${key}::ozira-secure::${generation}::${index}`;
+    return `${key}.ozira-secure.chunk.${generation}.${index}`;
   }
 
   async function clearSessionUnderLogout(key) {
     const pointer = manifestKey(key);
     const previous = parseManifest(await SecureStore.getItemAsync(pointer));
-    // The tombstone is authoritative until an explicit new session write.
+    // Retain the pointer until chunk cleanup completes so an interrupted logout
+    // can retry cleanup. The tombstone blocks reads throughout.
+    if (previous) await removeGeneration(key, previous);
     await SecureStore.deleteItemAsync(pointer);
     if (key === legacySessionKey) await AsyncStorage.removeItem(key);
-    if (previous) await removeGeneration(key, previous).catch(() => {});
   }
 
   function parseManifest(value) {
@@ -64,6 +65,7 @@ function createSecureAuthStorage(legacySessionKey) {
       const manifest = JSON.parse(value);
       if (manifest.version !== STORAGE_VERSION
         || typeof manifest.generation !== 'string'
+        || !/^[A-Za-z0-9_-]+$/.test(manifest.generation)
         || !Number.isInteger(manifest.count)
         || manifest.count < 1
         || manifest.count > MAX_CHUNKS) return null;
@@ -160,28 +162,25 @@ function createSecureAuthStorage(legacySessionKey) {
   return Object.freeze({
     getItem: async key => {
       await ensureLegacySessionMigrated(key);
-      const pointer = manifestKey(key);
-      const rawManifest = await SecureStore.getItemAsync(pointer);
-      if (rawManifest === null) return null;
-      const manifest = parseManifest(rawManifest);
-      if (!manifest) throw new Error('Stored auth session metadata is invalid.');
-      const chunks = await Promise.all(Array.from({ length: manifest.count }, (_, index) =>
-        SecureStore.getItemAsync(partKey(key, manifest.generation, index))));
-      if (chunks.some(chunk => typeof chunk !== 'string')) {
-        throw new Error('Stored auth session is incomplete.');
-      }
-      return chunks.join('');
+      return enqueueWrite(key, async () => {
+        if (await SecureStore.getItemAsync(logoutTombstoneKey(key)) !== null) return null;
+        const rawManifest = await SecureStore.getItemAsync(manifestKey(key));
+        if (rawManifest === null) return null;
+        const manifest = parseManifest(rawManifest);
+        if (!manifest) throw new Error('Stored auth session metadata is invalid.');
+        const chunks = await Promise.all(Array.from({ length: manifest.count }, (_, index) =>
+          SecureStore.getItemAsync(partKey(key, manifest.generation, index))));
+        if (chunks.some(chunk => typeof chunk !== 'string')) {
+          throw new Error('Stored auth session is incomplete.');
+        }
+        return chunks.join('');
+      });
     },
     setItem: (key, value) => enqueueWrite(key, () => writeItem(key, value)),
     removeItem: key => enqueueWrite(key, async () => {
-      const pointer = manifestKey(key);
-      // Commit logout before deleting the secure pointer or legacy copy.
+      // Commit logout before deleting any secure or legacy data.
       await SecureStore.setItemAsync(logoutTombstoneKey(key), '1');
-      const previous = parseManifest(await SecureStore.getItemAsync(pointer));
-      // Remove the pointer first: interrupted cleanup cannot restore a session.
-      await SecureStore.deleteItemAsync(pointer);
-      await removeGeneration(key, previous);
-      if (key === legacySessionKey) await AsyncStorage.removeItem(key);
+      await clearSessionUnderLogout(key);
     }),
   });
 }

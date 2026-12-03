@@ -5,7 +5,7 @@ const profiles = {
     supabaseProjectId: 'gdydxlmidnshluvpynml',
   },
   production: {
-    apiBase: 'https://ozira-ai-production.up.railway.app',
+    apiBase: 'https://oziraai.com',
     supabaseProjectId: 'gmdsprtbbqnjubbpytfc',
   },
 };
