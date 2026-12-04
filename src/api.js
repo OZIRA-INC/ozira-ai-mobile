@@ -2,6 +2,8 @@ import { config } from './config';
 import { documentArtifact, ownedAssetUrl } from './conversationContract';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
+import { fetch as streamFetch } from 'expo/fetch';
+import { readChatStream } from './chatStream';
 
 let authToken = null;
 export function setToken(t) { authToken = t; }
@@ -29,13 +31,14 @@ const deviceLabel = () => 'OZIRA Mobile · ' + (Platform.OS === 'ios' ? 'iPhone/
 let currentLang = 'en';
 export function setApiLang(l) { if (l) currentLang = l; }
 
-async function req(path, { method, body, token, signal } = {}) {
+async function req(path, { method, body, token, signal, onDelta } = {}) {
   const requestToken = token || authToken; // capture before an account can switch during device lookup
   const sessionDeviceId = await getDeviceId();
-  const res = await fetch(config.API_BASE + path, {
+  const res = await (onDelta ? streamFetch : fetch)(config.API_BASE + path, {
     method: method || (body ? 'POST' : 'GET'),
     headers: {
       'content-type': 'application/json',
+      ...(onDelta ? { accept: 'text/event-stream' } : {}),
       'x-ozira-device-id': sessionDeviceId,
       'x-ozira-device-label': deviceLabel(),
       ...(requestToken ? { authorization: 'Bearer ' + requestToken } : {}),
@@ -43,6 +46,9 @@ async function req(path, { method, body, token, signal } = {}) {
     body: body ? JSON.stringify(body) : undefined,
     signal,
   });
+  if (onDelta && res.ok && /^text\/event-stream(?:;|$)/i.test(res.headers.get('content-type') || '')) {
+    return readChatStream(res.body, onDelta);
+  }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const err = new Error(data.error || ('Request failed (' + res.status + ')'));
@@ -90,7 +96,7 @@ export const api = {
   me: (token) => req('/api/me', { token }),
   telegramLinkCode: (token) => req('/api/telegram/link-code', { body: {}, token }),
   plans: () => req('/api/plans'),
-  chat: (payload, token, signal) => req('/api/chat', { body: payload, token, signal }),
+  chat: (payload, token, signal, onDelta) => req('/api/chat', { body: payload, token, signal, onDelta }),
   image: (payload, token, signal) => req('/api/image', { body: payload, token, signal }),
   imageEdit: (payload, token, signal) => req('/api/image/edit', { body: payload, token, signal }),
   conversations: (folderId, token) => req('/api/conversations' + (folderId ? '?folder=' + encodeURIComponent(folderId) : ''), { token }),
