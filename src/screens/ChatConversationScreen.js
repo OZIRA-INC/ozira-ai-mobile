@@ -601,7 +601,12 @@ function ChatConversationContent({ navigation, route }) {
         // Response style (profile.customInstructions) and unified memories are
         // injected server-side from the account, so no client system message.
         const payload = { model: 'auto', tier: mode, effort, skill, messages: msgs, lang, projectId, conversationId: convId };
-        const d = await api.chat(payload, token, signal);
+        let partial = '';
+        const d = await api.chat(payload, token, signal, delta => {
+          if (!currentSession() || signal.aborted) return;
+          partial += delta;
+          setMessages([...next, { role: 'assistant', content: partial, pending: true, partial: true }]);
+        });
         if (!currentSession()) return;
         setMessages([...next, assistantMessage(d, config.API_BASE)]);
         if (fromVoice && d.reply) {
@@ -717,6 +722,8 @@ function ChatConversationContent({ navigation, route }) {
                 <Image source={generatedImageSource(m.image, token)} style={styles.image} resizeMode="cover" />
                 {m.content ? <Markdown text={m.content} colors={colors} style={[styles.msgTxt, rtlText(rtl)]} /> : null}
               </Pressable>
+            ) : m.pending && m.partial ? (
+              <Text style={[styles.msgTxt, rtlText(rtl), { color: colors.text }]}>{m.content}</Text>
             ) : m.pending ? (
               <View style={styles.thinkingRow} accessibilityLabel={t('vThinking')}>
                 <Text style={styles.thinkingTxt}>{t('vThinking').replace('…', '')}</Text>
