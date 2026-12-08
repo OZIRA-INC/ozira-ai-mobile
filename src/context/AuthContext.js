@@ -2,6 +2,7 @@
 // The `token` here is Supabase's access token; the backend verifies it.
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { supabase } from '../supabase';
+import { config } from '../config';
 import { api, absUrl, setToken } from '../api';
 import { getProfile as getLocalProfile, getProfileOwnerId, replaceProfile as replaceLocalProfile } from '../localStore';
 
@@ -70,7 +71,7 @@ export function AuthProvider({ children }) {
 
   const signUp = async (name, email, password, lang, gender) => {
     const { error } = await supabase.auth.signUp({
-      email, password, options: { data: { name, lang: lang || 'en', gender: gender || '' } },
+      email, password, options: { emailRedirectTo: config.API_BASE + '/assistant/', data: { name, lang: lang || 'en', gender: gender || '' } },
     });
     if (error) throw new Error(error.message);
   };
@@ -81,7 +82,7 @@ export function AuthProvider({ children }) {
   // 1) Send a 6-digit code to the email.
   const sendResetCode = async (email) => {
     const { error } = await supabase.auth.signInWithOtp({
-      email, options: { shouldCreateUser: false },
+      email, options: { shouldCreateUser: false, emailRedirectTo: config.API_BASE + '/index.html?auth=reset' },
     });
     if (error) throw new Error(error.message);
   };
